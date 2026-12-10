@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+test -x ./relaylab
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+base=RelayLab-v1.0-linux-amd64
+dir="$work/$base"
+mkdir -p "$dir/licenses" dist
+cp relaylab README.md compose.yml Dockerfile .dockerignore "$dir/"
+cp -R stand "$dir/"
+mkdir "$dir/scripts"
+cp scripts/lab scripts/experiments "$dir/scripts/"
+cp "$(go env GOROOT)/LICENSE" "$dir/licenses/Go.txt"
+export CGO_ENABLED=0 GOOS=linux GOARCH=amd64
+go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' . |
+    sort -u > "$work/modules"
+while read -r name location; do
+    [ -n "$name" ] || continue
+    label=$(printf '%s' "$name" | tr / _)
+    cp "$location/LICENSE" "$dir/licenses/$label.txt"
+done < "$work/modules"
+tar -C "$work" -czf "dist/$base.tar.gz" "$base"
+(cd dist && sha256sum "$base.tar.gz" > "$base.sha256")

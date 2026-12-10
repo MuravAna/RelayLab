@@ -1,0 +1,70 @@
+name: RelayLab
+on:
+  push:
+    branches: [main]
+    tags: ['v1.0']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      experiments:
+        description: Run three P1, three P2 and one P3 profile
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.5'
+      - run: ./scripts/build
+      - run: ./scripts/lab up
+      - name: Docker echo smoke
+        run: |
+          ./scripts/lab run --profile smoke --out /reports/smoke.json
+          python3 -c 'import json; d=json.load(open("reports/smoke.json")); assert (d["cycles_success"],d["echo_verified"],d["deleted_confirmed"],d["cleanup_unconfirmed"]) == (2,6,4,0)'
+      - name: Full profiles
+        if: github.event_name == 'workflow_dispatch' && inputs.experiments
+        run: ./scripts/experiments
+      - name: Collect logs
+        if: always()
+        run: |
+          mkdir -p reports
+          ./scripts/lab logs > reports/ci-coturn.log || true
+          ./scripts/lab down || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: relaylab-reports
+          path: reports/
+          retention-days: 30
+      - name: Create archive
+        run: ./scripts/package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relaylab-distro
+          path: dist/
+          retention-days: 30
+
+  publish:
+    needs: verify
+    if: github.ref == 'refs/tags/v1.0'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: relaylab-distro
+          path: dist
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.0 dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "RelayLab v1.0" --notes "Linux amd64. Verify the SHA-256 before extraction."

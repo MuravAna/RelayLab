@@ -1,0 +1,44 @@
+services:
+  coturn:
+    image: coturn/coturn:4.7.0@sha256:a00afb5b4890de4df22bbe70379c6b316685dffee297d53cac1271dcb91fab93
+    entrypoint: ["/bin/sh", "/stand/start-turn.sh"]
+    environment:
+      RELAYLAB_USER: relaylab
+      RELAYLAB_PASSWORD: ${RELAYLAB_PASSWORD:?run scripts/lab first}
+    volumes:
+      - ./stand:/stand:ro
+    networks:
+      lab:
+        ipv4_address: 10.77.34.2
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "turnutils_stunclient", "-p", "3478", "10.77.34.2"]
+      interval: 2s
+      timeout: 1s
+      retries: 10
+  cli:
+    image: relaylab-cli:local
+    user: "${RELAYLAB_UID:?run scripts/lab first}:${RELAYLAB_GID:?run scripts/lab first}"
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      RELAYLAB_USER: relaylab
+      RELAYLAB_PASSWORD: ${RELAYLAB_PASSWORD:?run scripts/lab first}
+    depends_on:
+      coturn:
+        condition: service_healthy
+    networks:
+      lab:
+        ipv4_address: 10.77.34.3
+    volumes:
+      - ./reports:/reports
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+networks:
+  lab:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.77.34.0/29

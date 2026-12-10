@@ -1,0 +1,42 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+umask 077
+if [ ! -s turn.credentials ]; then
+    openssl rand -hex 24 > turn.credentials
+fi
+read -r RELAYLAB_PASSWORD < turn.credentials
+export RELAYLAB_PASSWORD
+RELAYLAB_UID=$(id -u)
+RELAYLAB_GID=$(id -g)
+export RELAYLAB_UID RELAYLAB_GID
+mkdir -p reports
+case "${1:-}" in
+    up)
+        docker compose up -d --wait coturn
+        docker compose build cli
+        ;;
+    run)
+        shift
+        docker compose run --rm --no-TTY --no-deps cli "$@"
+        ;;
+    stop-test)
+        name="relaylab-stop-$$"
+        trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+        docker compose run -d --name "$name" --no-deps cli --profile churn --out /reports/stop.json >/dev/null
+        sleep 2.5
+        docker kill --signal INT "$name" >/dev/null
+        status=$(docker wait "$name")
+        [ "$status" = 130 ]
+        ;;
+    logs)
+        docker compose logs --no-color coturn
+        ;;
+    down)
+        docker compose down --volumes --remove-orphans
+        ;;
+    *)
+        printf '%s\n' 'Usage: scripts/lab up|run [CLI flags]|stop-test|logs|down' >&2
+        exit 2
+        ;;
+esac

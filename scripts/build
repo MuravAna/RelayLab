@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+commit=$(git rev-parse HEAD)
+version=${RELAYLAB_VERSION:-$(git describe --exact-match --tags 2>/dev/null || echo dev)}
+export CGO_ENABLED=0 GOOS=linux GOARCH=amd64
+go test ./...
+go build -trimpath -buildvcs=false -ldflags "-X main.version=$version -X main.commit=$commit" -o relaylab .
